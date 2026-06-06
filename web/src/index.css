@@ -1,0 +1,13 @@
+@import "tailwindcss";
+@import "@houston-ai/core/src/globals.css";
+
+@source "../../ui/core/src";
+@source "../../ui/chat/src";
+@source "../../ui/board/src";
+@source "../../ui/layout/src";
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}

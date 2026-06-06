@@ -4,3 +4,4 @@ packages:
   - "mobile"
   - "houston-relay"
   - "examples/*"
+  - "web"

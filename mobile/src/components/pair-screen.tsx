@@ -1,131 +1,136 @@
-// Pair screen — scan-only.
+// Connect screen — direct VPS connection (hackathon mode).
 //
-// One job: take a `?code=<...>` from the QR-scan deep link and exchange
-// it for an engine token. If there's no code (fresh install / after
-// unpair), show a big "Scan the QR from your Mac" panel with no text
-// input. We do NOT want users thinking they have to type anything.
-//
-// On failure we show a clear recovery path: open Houston on the Mac and scan
-// the current QR again. The QR is reusable until phone access is reset.
+// If VITE_ENGINE_URL + VITE_ENGINE_TOKEN are set at build time, auto-connects
+// on mount without showing the form. Otherwise shows a manual connection form.
 
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { Camera, RotateCw } from "lucide-react";
-import { redeemPairingCode, PairError } from "../lib/pairing";
+import { useNavigate } from "react-router-dom";
+import { RotateCw, Server } from "lucide-react";
+import { initEngine } from "../lib/engine";
+import { savePaired } from "../lib/storage";
 import { HoustonHelmet } from "@houston-ai/core";
 
+const ENV_URL = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_ENGINE_URL?.trim() ?? "";
+const ENV_TOKEN = (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_ENGINE_TOKEN?.trim() ?? "";
+
 type State =
-  | { kind: "awaiting-scan" }
+  | { kind: "idle" }
   | { kind: "connecting" }
   | { kind: "error"; message: string };
 
 export function PairScreen() {
   const nav = useNavigate();
-  const [params, setParams] = useSearchParams();
-  const [state, setState] = useState<State>({ kind: "awaiting-scan" });
+  const [state, setState] = useState<State>({ kind: "idle" });
+  const [url, setUrl] = useState(ENV_URL);
+  const [token, setToken] = useState(ENV_TOKEN);
   const attempted = useRef(false);
 
-  // Auto-redeem on deep-link `?code=<...>`.
+  // Auto-connect if env vars are set.
   useEffect(() => {
-    if (attempted.current) return;
-    const incoming = params.get("code");
-    if (!incoming) return;
+    if (attempted.current || !ENV_URL || !ENV_TOKEN) return;
     attempted.current = true;
-
-    // Clean the query so reloading doesn't repeat the exchange.
-    const next = new URLSearchParams(params);
-    next.delete("code");
-    setParams(next, { replace: true });
-
-    setState({ kind: "connecting" });
-    const label = defaultLabel();
-    redeemPairingCode(incoming, label)
-      .then(() => nav("/", { replace: true }))
-      .catch((e) => {
-        setState({ kind: "error", message: friendlyError(e) });
-      });
+    connect(ENV_URL, ENV_TOKEN);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  function connect(baseUrl: string, engineToken: string) {
+    setState({ kind: "connecting" });
+    const paired = {
+      baseUrl: baseUrl.replace(/\/+$/, ""),
+      engineToken,
+      deviceLabel: "Browser",
+      tunnelId: "",
+      pairedAt: new Date().toISOString(),
+    };
+
+    // Verify the engine is reachable before saving.
+    fetch(`${paired.baseUrl}/v1/health`, {
+      headers: { Authorization: `Bearer ${engineToken}` },
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`Engine returned ${res.status}`);
+        return res.json();
+      })
+      .then((body: { status?: string }) => {
+        if (body.status !== "ok") throw new Error("Unexpected engine response");
+        savePaired(paired);
+        initEngine(paired);
+        nav("/", { replace: true });
+      })
+      .catch((e) => {
+        setState({
+          kind: "error",
+          message: e instanceof Error ? e.message : "Could not reach the engine.",
+        });
+      });
+  }
+
   if (state.kind === "connecting") {
     return (
-      <div className="flex min-h-full flex-col items-center justify-center bg-background safe-top px-6 text-center">
+      <div className="flex min-h-full flex-col items-center justify-center bg-background px-6 text-center">
         <HoustonHelmet color="#737373" size={48} className="mb-4 opacity-70" />
         <div className="size-8 border-[3px] border-muted-foreground/30 border-t-primary rounded-full animate-spin mb-3" />
-        <p className="text-sm text-muted-foreground">
-          Connecting to your Mac…
-        </p>
+        <p className="text-sm text-muted-foreground">Connecting to engine…</p>
       </div>
     );
   }
 
-  if (state.kind === "error") {
-    return (
-      <div className="flex min-h-full flex-col items-center justify-center bg-background safe-top px-6 text-center">
-        <HoustonHelmet color="#ef4444" size={48} className="mb-4" />
-        <h2 className="text-lg font-semibold">Couldn&rsquo;t connect</h2>
-        <p className="mt-2 max-w-xs text-sm text-muted-foreground">
-          {state.message}
-        </p>
-        <button
-          className="touchable mt-6 inline-flex items-center gap-1.5 rounded-full bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground active:opacity-80"
-          onClick={() => setState({ kind: "awaiting-scan" })}
-        >
-          <RotateCw className="size-3.5" />
-          Try again
-        </button>
-      </div>
-    );
-  }
-
-  // Default: awaiting scan.
   return (
-    <div className="flex min-h-full flex-col items-center justify-center bg-background safe-top px-6 text-center">
+    <div className="flex min-h-full flex-col items-center justify-center bg-background px-6">
       <HoustonHelmet color="#737373" size={56} className="mb-5" />
-      <h1 className="text-2xl font-semibold">Houston</h1>
-      <p className="mt-3 max-w-xs text-sm text-muted-foreground">
-        Open <span className="font-medium text-foreground">Houston on your Mac</span>,
-        click <span className="font-medium text-foreground">&ldquo;Connect phone&rdquo;</span>,
-        then scan the QR with your camera.
+      <h1 className="text-2xl font-semibold text-center">Houston</h1>
+      <p className="mt-2 mb-8 text-sm text-muted-foreground text-center">
+        Connect to your Houston engine
       </p>
-      <div className="mt-8 inline-flex items-center gap-2 rounded-full bg-muted/60 px-4 py-2 text-xs text-muted-foreground">
-        <Camera className="size-3.5" />
-        Waiting for QR scan
+
+      <div className="w-full max-w-sm space-y-3">
+        <div>
+          <label className="text-xs font-medium text-muted-foreground mb-1 block">
+            Engine URL
+          </label>
+          <input
+            type="url"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="http://your-vps-ip:7777"
+            className="w-full rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+          />
+        </div>
+        <div>
+          <label className="text-xs font-medium text-muted-foreground mb-1 block">
+            Bearer Token
+          </label>
+          <input
+            type="password"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="your-engine-token"
+            className="w-full rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+          />
+        </div>
+
+        {state.kind === "error" && (
+          <p className="text-xs text-red-500 text-center">{state.message}</p>
+        )}
+
+        <button
+          disabled={!url || !token}
+          onClick={() => connect(url, token)}
+          className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-40 active:opacity-80"
+        >
+          {state.kind === "error" ? (
+            <>
+              <RotateCw className="size-4" />
+              Retry
+            </>
+          ) : (
+            <>
+              <Server className="size-4" />
+              Connect
+            </>
+          )}
+        </button>
       </div>
     </div>
   );
-}
-
-function defaultLabel(): string {
-  const ua = navigator.userAgent;
-  if (/iPhone/.test(ua)) return "iPhone";
-  if (/iPad/.test(ua)) return "iPad";
-  if (/Android/.test(ua)) return "Android";
-  return "Mobile";
-}
-
-/** Map a pair failure to a message a non-technical user can act on.
- *
- * Every branch tells the user EXACTLY what to do — no "contact support,"
- * no dev jargon. After retries are exhausted, `PairError.code` is the
- * stable contract we switch on (set by the relay + engine). */
-function friendlyError(e: unknown): string {
-  if (!(e instanceof PairError)) {
-    return "Something went wrong. Please try again.";
-  }
-  switch (e.code) {
-    case "code_unknown":
-      return "That QR was reset. Open Houston on your Mac and scan the current QR.";
-    case "code_malformed":
-      return "The pairing link looks wrong. Open Houston on your Mac and scan the QR again.";
-    case "desktop_offline":
-      return "Your Mac is currently offline. Make sure Houston is open, then tap Try again.";
-    case "pair_timeout":
-      return "Your Mac took too long to respond. Tap Try again.";
-    case "network":
-      return "No internet connection. Check your signal and tap Try again.";
-    case "internal":
-    default:
-      return "Something went wrong on Houston\u2019s end. Tap Try again in a moment.";
-  }
 }

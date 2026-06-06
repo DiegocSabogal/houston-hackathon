@@ -17,7 +17,7 @@ import { ChatView } from "./components/chat-view";
 import { PairScreen } from "./components/pair-screen";
 import { OfflineBanner } from "./components/offline-banner";
 import { initEngine, stopEngine, useEngineReady } from "./lib/engine";
-import { clearPaired, loadPaired } from "./lib/storage";
+import { loadPaired } from "./lib/storage";
 import { useEngineInvalidation } from "./hooks/use-engine-invalidation";
 
 const qc = new QueryClient({
@@ -54,20 +54,6 @@ function BootGate({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    // `?code=<...>` means the user just landed via a fresh QR — always
-    // re-pair, discarding any previously-stored token. Otherwise a
-    // previously-paired browser would boot straight into the stale
-    // pairing and never even look at the new code.
-    const hasDeepLinkCode = new URLSearchParams(window.location.search).has(
-      "code",
-    );
-    if (hasDeepLinkCode) {
-      clearPaired();
-      stopEngine();
-      setReady(true);
-      return;
-    }
-
     const paired = loadPaired();
     if (paired) {
       try {

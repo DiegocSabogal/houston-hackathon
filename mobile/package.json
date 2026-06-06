@@ -10,9 +10,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@houston-ai/board": "workspace:*",
     "@houston-ai/chat": "workspace:*",
     "@houston-ai/core": "workspace:*",
     "@houston-ai/engine-client": "workspace:*",
+    "@houston-ai/layout": "workspace:*",
     "@tanstack/react-query": "^5.60.0",
     "framer-motion": "^11.15.0",
     "lucide-react": "^0.468.0",
